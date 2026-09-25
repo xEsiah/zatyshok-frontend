@@ -1,0 +1,56 @@
+name: Sync Latest Release from Main Repo
+
+on:
+  schedule:
+    - cron: '*/30 * * * *'
+  workflow_dispatch:
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Sync release if new version available
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SOURCE_REPO: "xEsiah/Zatyshok"
+          TARGET_REPO: "${{ github.repository }}"
+        run: |
+          # 1. Recuperer le dernier tag du depot source
+          LATEST_SOURCE_TAG=$(gh release view --repo "$SOURCE_REPO" --json tagName --jq '.tagName' 2>/dev/null || echo "")
+          
+          if [ -z "$LATEST_SOURCE_TAG" ]; then
+            echo "Aucune release trouvee sur $SOURCE_REPO"
+            exit 0
+          fi
+
+          # 2. Recuperer le dernier tag du depot miroir
+          LATEST_TARGET_TAG=$(gh release view --repo "$TARGET_REPO" --json tagName --jq '.tagName' 2>/dev/null || echo "")
+
+          echo "Source latest: $LATEST_SOURCE_TAG"
+          echo "Target latest: $LATEST_TARGET_TAG"
+
+          # 3. Comparer les deux versions
+          if [ "$LATEST_SOURCE_TAG" = "$LATEST_TARGET_TAG" ]; then
+            echo "Le miroir est deja a jour ($LATEST_SOURCE_TAG)."
+            exit 0
+          fi
+
+          echo "Nouvelle release detectee ($LATEST_SOURCE_TAG). Debut de la synchronisation..."
+
+          # 4. Telecharger tous les assets de la release source
+          mkdir -p assets
+          gh release download "$LATEST_SOURCE_TAG" --repo "$SOURCE_REPO" --dir assets
+
+          # 5. Creer la release sur le miroir avec tous les assets
+          gh release create "$LATEST_SOURCE_TAG" assets/* \
+            --repo "$TARGET_REPO" \
+            --title "$LATEST_SOURCE_TAG" \
+            --notes "Release miroir synchronisee automatiquement depuis $SOURCE_REPO ($LATEST_SOURCE_TAG)."
+
+          echo "Release $LATEST_SOURCE_TAG creee avec succes sur $TARGET_REPO !"
